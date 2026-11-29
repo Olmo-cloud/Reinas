@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Gestor de Crianza de Reinas (Streamlit). Requiere Streamlit >= 1.39. Para guardar los datos de forma permanente configura Supabase (ver la pestaña "Ajustes" dentro de la app). """
+"""Gestor de Crianza de Reinas (Streamlit).
+
+Requiere Streamlit >= 1.39. Para guardar los datos de forma permanente
+configura Supabase (ver la pestaña "Ajustes" dentro de la app).
+"""
 import calendar
 import copy
 import hashlib
@@ -46,6 +50,9 @@ MESES_ES = ["", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
 TIPOS_CRIANZA = ["Sin especificar", "Traslarve (Doolittle)", "Sistema Jenter / Nicot",
                  "Cupularve", "Celdas de emergencia", "Otro"]
 
+# Núcleos de fecundación: días de recuperación tras el inicio de postura antes de retirar las reinas
+DEF_INTERVALO_RETIRO = 14
+
 # Rango de días (respecto al traslarve) que se pueden usar en las actividades
 DIA_MIN, DIA_MAX = -30, 365
 
@@ -80,7 +87,7 @@ RATIOS = [
 # Explicación breve de cada cantidad (se muestra como ayuda al pasar el cursor / tocar la «?»)
 AYUDA_ETAPAS = {
     "celdas_aceptadas": "Copas que las abejas aceptaron y empezaron a alimentar con jalea real (se revisa al día siguiente del traslarve).",
-    "celdas_operculadas": "Celdas que ya están selladas (operculadas) con cera.",
+    "celdas_operculadas": "Celdas que ya están selladas (operculadas) con cera. Al registrarlas, la app planifica automáticamente esa cantidad de núcleos de fecundación para el lote.",
     "celdas_insertadas": "Celdas que colocaste en núcleos o colmenas huérfanas.",
     "reinas_nacidas": "Reinas que nacieron de las celdas que insertaste.",
     "reinas_fecundadas": "Reinas que ya están poniendo huevos.",
@@ -104,20 +111,118 @@ OTRO_ALIMENTO = "Otro (escribir)"
 # ---------------------------------------------------------------------------
 # GUÍAS DE CADA TAREA
 # ---------------------------------------------------------------------------
-GUIA_TRASLARVE = """ **¿Qué es?** Es pasar larvas recién nacidas (de menos de 24 horas) desde las celdas de obrera de tu mejor colmena hacia copas artificiales de cera o plástico. Una colmena iniciadora las alimenta con mucha jalea real y las convierte en reinas. **Cómo se hace** 1. **Prepara la iniciadora:** una colmena fuerte, bien alimentada (jarabe), con muchas abejas nodrizas y sin reina o con la reina aislada. 2. **Consigue larvas de la edad justa:** deja que la reina madre ponga en un panal limpio. Los huevos eclosionan a los 3 días, así que el traslarve se hace cuando las larvas tienen menos de 24 h de nacidas (alrededor del día 4 de la postura). 3. **Trabaja en un lugar cálido, húmedo y sin viento** (cubre con un paño húmedo): las larvas se secan y mueren muy rápido. 4. **Con la aguja de traslarve**, levanta cada larva por debajo, sin tocarla ni voltearla, y deposítala en el fondo de la copa (si quieres, sobre una gota de jalea real diluida). 5. **Coloca enseguida el marco con las copas** en la iniciadora. 6. **Al día siguiente** revisa cuántas copas aceptaron las abejas y anótalo en "Cantidades". """
+GUIA_TRASLARVE = """
+**¿Qué es?**
+Es pasar larvas recién nacidas (de menos de 24 horas) desde las celdas de obrera de tu mejor colmena hacia copas artificiales de cera o plástico. Una colmena iniciadora las alimenta con mucha jalea real y las convierte en reinas.
 
-GUIA_NUCLEOS = """ **¿Qué es?** Un núcleo es una colmena pequeña (2 a 5 cuadros) donde la reina va a nacer, salir a aparearse y empezar a poner. ⚠️ **El núcleo NO debe tener reina.** Si tiene una, atacará la celda real o a la reina virgen que nazca. **Opción 1: armar un núcleo nuevo** 1. Toma 2 o 3 cuadros: uno o dos con cría operculada y naciente, y uno con miel y polen, con muchas abejas jóvenes encima. 2. **Revisa cuadro por cuadro que no pase la reina** a la caja. 3. Colócalos en la caja de núcleo y completa con un cuadro con cera si hace falta. 4. Reduce la piquera y dales jarabe. Las pecoreadoras vuelven a su colmena de origen, así que añade abejas jóvenes extra (sacude un cuadro más) o lleva el núcleo a un apiario a 3 km o más. **Opción 2: usar una colmena o núcleo que ya existe** No hace falta armar uno nuevo: puedes sacarle la reina a una colmena o núcleo existente (guárdala en una jaula para usarla en otro lado). Así queda huérfano y listo para recibir la celda. 💡 Con 1 o 2 días sin reina aceptan mejor la celda. Pero pueden empezar a criar celdas de emergencia: **destrúyelas** antes de introducir la celda real. """
+**Cómo se hace**
+1. **Prepara la iniciadora:** una colmena fuerte, bien alimentada (jarabe), con muchas abejas nodrizas y sin reina o con la reina aislada.
+2. **Consigue larvas de la edad justa:** deja que la reina madre ponga en un panal limpio. Los huevos eclosionan a los 3 días, así que el traslarve se hace cuando las larvas tienen menos de 24 h de nacidas (alrededor del día 4 de la postura).
+3. **Trabaja en un lugar cálido, húmedo y sin viento** (cubre con un paño húmedo): las larvas se secan y mueren muy rápido.
+4. **Con la aguja de traslarve**, levanta cada larva por debajo, sin tocarla ni voltearla, y deposítala en el fondo de la copa (si quieres, sobre una gota de jalea real diluida).
+5. **Coloca enseguida el marco con las copas** en la iniciadora.
+6. **Al día siguiente** revisa cuántas copas aceptaron las abejas y anótalo en "Cantidades".
+"""
 
-GUIA_CELDAS = """ **¿Qué es?** Es el momento de introducir las celdas reales (ya operculadas) en los núcleos o colmenas huérfanas que preparaste en "Preparar núcleos". **Cómo se hace** 1. **Revisa el núcleo o la colmena antes:** confirma que no tiene reina y destruye cualquier celda de emergencia. 2. **Saca las celdas de la iniciadora con cuidado.** Sujétalas por la parte ancha (la base), nunca por la punta, y no las golpees ni las sacudas. 3. **Protégelas del frío y del sol:** llévalas en un recipiente tibio y con tapa, y colócalas cuanto antes. 4. **Colócala entre dos cuadros de cría**, con la punta hacia abajo: con un protector de celda o presionando suavemente la base contra el panal, sin aplastarla. 5. **Cierra y déjalo tranquilo.** La reina nace unos 12 días después del traslarve; evita abrir más de lo necesario. """
+GUIA_NUCLEOS = """
+**¿Qué es?**
+Un núcleo es una colmena pequeña (2 a 5 cuadros) donde la reina va a nacer, salir a aparearse y empezar a poner.
 
-GUIA_NACIMIENTO = """ **¿Qué pasa?** Las reinas nacen de sus celdas (aprox. 12 días después del traslarve). **Qué hacer** - **Nada: aquí no se debe hacer ninguna intervención.** Deja los núcleos tranquilos. - Evita abrir los núcleos estos días: podrías perjudicar a la reina durante los vuelos de fecundación. - Cuando lo sepas, anota cuántas nacieron en "Cantidades". - La reina virgen sale a aparearse a partir de los 5-6 días de vida y empieza a poner 2 o 3 días después. """
+⚠️ **El núcleo NO debe tener reina.** Si tiene una, atacará la celda real o a la reina virgen que nazca.
 
-GUIA_POSTURA = """ **¿Qué es?** Es la primera inspección para confirmar que la reina nació, se apareó y ya está poniendo huevos. **Cómo se hace** 1. **Elige un día cálido y soleado**, en las horas centrales, con las pecoreadoras activas. 2. **Busca huevos:** uno por celda, en el fondo, y larvas pequeñas. Un patrón de cría compacto indica una buena reina. 3. **Si hay huevos, la reina está lista.** Anótala en "Cantidades" (reinas fecundadas con postura). 4. **Si todavía no hay huevos**, espera unos días y revisa de nuevo (hasta cerca del día 28). Si sigue sin poner, es posible que se perdiera en el vuelo de fecundación: une el núcleo a otro o dale otra celda. **🎨 Pinta (marca) la reina** Es muy recomendable hacerlo cuando ya está poniendo: - Atrápala con suavidad por el tórax o con un tubo/jaula de marcaje. - Pon un punto pequeño de pintura no tóxica para reinas sobre el tórax, sin tocar cabeza, alas ni abdomen. - Deja secar unos segundos antes de soltarla sobre el panal. - Así la encuentras más fácil y sabes su edad por el color del año. """
+**Opción 1: armar un núcleo nuevo**
+1. Toma 2 o 3 cuadros: uno o dos con cría operculada y naciente, y uno con miel y polen, con muchas abejas jóvenes encima.
+2. **Revisa cuadro por cuadro que no pase la reina** a la caja.
+3. Colócalos en la caja de núcleo y completa con un cuadro con cera si hace falta.
+4. Reduce la piquera y dales jarabe. Las pecoreadoras vuelven a su colmena de origen, así que añade abejas jóvenes extra (sacude un cuadro más) o lleva el núcleo a un apiario a 3 km o más.
+
+**Opción 2: usar una colmena o núcleo que ya existe**
+No hace falta armar uno nuevo: puedes sacarle la reina a una colmena o núcleo existente (guárdala en una jaula para usarla en otro lado). Así queda huérfano y listo para recibir la celda.
+
+💡 Con 1 o 2 días sin reina aceptan mejor la celda. Pero pueden empezar a criar celdas de emergencia: **destrúyelas** antes de introducir la celda real.
+
+💡 **En esta app:** al registrar tus celdas operculadas en «Cantidades», la app calcula cuántos núcleos necesitas para el lote, cuántos tienes disponibles de otros lotes (considerando la fecha en que sus reinas se pueden retirar) y cuántos te faltan crear. Los núcleos quedan marcados como creados al completar esta tarea.
+"""
+
+GUIA_CELDAS = """
+**¿Qué es?**
+Es el momento de introducir las celdas reales (ya operculadas) en los núcleos o colmenas huérfanas que preparaste en "Preparar núcleos".
+
+**Cómo se hace**
+1. **Revisa el núcleo o la colmena antes:** confirma que no tiene reina y destruye cualquier celda de emergencia.
+2. **Saca las celdas de la iniciadora con cuidado.** Sujétalas por la parte ancha (la base), nunca por la punta, y no las golpees ni las sacudas.
+3. **Protégelas del frío y del sol:** llévalas en un recipiente tibio y con tapa, y colócalas cuanto antes.
+4. **Colócala entre dos cuadros de cría**, con la punta hacia abajo: con un protector de celda o presionando suavemente la base contra el panal, sin aplastarla.
+5. **Cierra y déjalo tranquilo.** La reina nace unos 12 días después del traslarve; evita abrir más de lo necesario.
+"""
+
+GUIA_NACIMIENTO = """
+**¿Qué pasa?**
+Las reinas nacen de sus celdas (aprox. 12 días después del traslarve).
+
+**Qué hacer**
+- **Nada: aquí no se debe hacer ninguna intervención.** Deja los núcleos tranquilos.
+- Evita abrir los núcleos estos días: podrías perjudicar a la reina durante los vuelos de fecundación.
+- Cuando lo sepas, anota cuántas nacieron en "Cantidades".
+- La reina virgen sale a aparearse a partir de los 5-6 días de vida y empieza a poner 2 o 3 días después.
+"""
+
+GUIA_POSTURA = """
+**¿Qué es?**
+Es la primera inspección para confirmar que la reina nació, se apareó y ya está poniendo huevos.
+
+**Cómo se hace**
+1. **Elige un día cálido y soleado**, en las horas centrales, con las pecoreadoras activas.
+2. **Busca huevos:** uno por celda, en el fondo, y larvas pequeñas. Un patrón de cría compacto indica una buena reina.
+3. **Si hay huevos, la reina está lista.** Anótala en "Cantidades" (reinas fecundadas con postura).
+4. **Si todavía no hay huevos**, espera unos días y revisa de nuevo (hasta cerca del día 28). Si sigue sin poner, es posible que se perdiera en el vuelo de fecundación: une el núcleo a otro o dale otra celda.
+
+**🎨 Pinta (marca) la reina**
+Es muy recomendable hacerlo cuando ya está poniendo:
+- Atrápala con suavidad por el tórax o con un tubo/jaula de marcaje.
+- Pon un punto pequeño de pintura no tóxica para reinas sobre el tórax, sin tocar cabeza, alas ni abdomen.
+- Deja secar unos segundos antes de soltarla sobre el panal.
+- Así la encuentras más fácil y sabes su edad por el color del año.
+"""
+
+GUIA_REVISION_NACIMIENTO = """
+**¿Qué es?**
+La revisión para comprobar que las reinas nacieron correctamente de sus celdas. Se programa sola
+13 días después del traslarve (puedes cambiar el día en «Actividades»).
+
+**Cómo se hace**
+1. **Abre el núcleo con mucho cuidado** y solo lo necesario: la reina virgen es delicada y ya puede estar dentro.
+2. **Busca la celda real:** si la reina nació, la punta de la celda queda abierta como una tapita hacia abajo.
+3. **Celda cerrada y pasada la fecha:** espera un par de días más antes de darla por perdida (a veces nacen tarde).
+4. Anota cuántas nacieron y cuántas no: la app lo guarda en «Cantidades» (reinas nacidas).
+
+**Efecto en los núcleos**
+- Los núcleos cuya reina no nació quedan **disponibles** otra vez (si siguen vivos) para introducir una nueva celda real.
+- Esta revisión no sustituye a la de postura: allí confirmarás cuáles se fecundaron.
+"""
+
+GUIA_RETIRO_REINAS = """
+**¿Qué es?**
+La fecha a partir de la cual conviene retirar las reinas de sus núcleos de fecundación. Es una
+actividad **solo informativa**: la fecha se calcula sola (inicio de postura + intervalo de
+recuperación, configurable en Ajustes).
+
+**¿Por qué hay que esperar?**
+La postura de la reina hace que el núcleo críe abejas nuevas y recupere población. Si la retiras
+demasiado pronto, el núcleo queda débil para recibir y aceptar bien la siguiente celda real.
+
+**Ese día puedes registrar aquí**
+- Cuántas reinas retiraste (quedan marcadas como retiradas).
+- Liberar sus núcleos: pasan automáticamente a **disponibles** para introducir nuevas celdas.
+- Observaciones.
+
+💡 Las reinas retiradas se pueden vender o introducir en colmenas de producción que necesiten una reina nueva.
+"""
 
 # ---------------------------------------------------------------------------
 # ACTIVIDADES PREDEFINIDAS (valores de fábrica; se pueden cambiar en Ajustes)
-# fija -> el traslarve es siempre el día 0 y no se puede desactivar
-# accion -> False = solo aviso: no hay que hacer nada (nunca queda "vencida")
+#   fija   -> el traslarve es siempre el día 0 y no se puede desactivar
+#   accion -> False = solo aviso: no hay que hacer nada (nunca queda "vencida")
 # ---------------------------------------------------------------------------
 ACTIVIDADES_BASE = [
     {"id": "traslarve", "titulo": "Traslarve", "dias": 0, "corto": "Traslarve", "icono": "🥚",
@@ -128,8 +233,12 @@ ACTIVIDADES_BASE = [
      "guia": GUIA_CELDAS, "accion": True, "fija": False},
     {"id": "nacimiento", "titulo": "Nacimiento", "dias": 12, "corto": "Nacim.", "icono": "👑",
      "guia": GUIA_NACIMIENTO, "accion": False, "fija": False},
+    {"id": "revision_nacimiento", "titulo": "Revisar si nació correctamente la celda", "dias": 13,
+     "corto": "Rev. nacimiento", "icono": "🔎", "guia": GUIA_REVISION_NACIMIENTO, "accion": True, "fija": False},
     {"id": "postura", "titulo": "Primera revisión de postura", "dias": 24, "corto": "Postura", "icono": "🔍",
      "guia": GUIA_POSTURA, "accion": True, "fija": False},
+    {"id": "retiro_reinas", "titulo": "Fecha para retirar las reinas", "dias": 38, "corto": "Retiro reinas",
+     "icono": "📤", "guia": GUIA_RETIRO_REINAS, "accion": False, "fija": False},
 ]
 BASE_POR_ID = {b["id"]: b for b in ACTIVIDADES_BASE}
 ORDEN_BASE = [b["id"] for b in ACTIVIDADES_BASE]
@@ -166,7 +275,7 @@ def esc_md(texto):
 
 
 def limpiar_id(v):
-    return re.sub(r"[^0-9A-Za-z]", "", str(v or ""))
+    return re.sub(r"[^0-9A-Za-z_]", "", str(v or ""))
 
 
 def pct(num, den):
@@ -225,12 +334,21 @@ def _normalizar_lista(lista):
     return out, vistos
 
 
-def normalizar_catalogo(lista):
-    """Catálogo de Ajustes: siempre incluye las 5 actividades predefinidas."""
+def sincronizar_retiro(acts, intervalo):
+    """El día de «Fecha para retirar las reinas» se calcula solo: postura + intervalo de recuperación."""
+    postura = next((a for a in acts if a["id"] == "postura"), None)
+    retiro = next((a for a in acts if a["id"] == "retiro_reinas"), None)
+    if postura and retiro:
+        retiro["dias"] = dia_valido(postura["dias"] + max(1, int(intervalo)), postura["dias"] + 1, 1)
+
+
+def normalizar_catalogo(lista, intervalo=None):
+    """Catálogo de Ajustes: siempre incluye las actividades predefinidas."""
     out, vistos = _normalizar_lista(lista)
     for b in ACTIVIDADES_BASE:
         if b["id"] not in vistos:
             out.append(normalizar_actividad(dict(b)))
+    sincronizar_retiro(out, DEF_INTERVALO_RETIRO if intervalo is None else intervalo)
     return out
 
 
@@ -243,7 +361,7 @@ def normalizar_actividades_lote(lista):
 
 
 def config_por_defecto():
-    return {"actividades": normalizar_catalogo(None)}
+    return {"actividades": normalizar_catalogo(None), "intervalo_retiro": DEF_INTERVALO_RETIRO}
 
 
 def firma_config(config):
@@ -334,6 +452,86 @@ def texto_alimentacion(al):
 
 
 # ---------------------------------------------------------------------------
+# NÚCLEOS DE FECUNDACIÓN: modelo de datos
+# ---------------------------------------------------------------------------
+def nucleos_nuevos():
+    """Estado inicial de los núcleos de un lote."""
+    return {"objetivo": None, "creados": 0, "ocupados": 0, "muertos": 0, "confirmado": False,
+            "autoocupado": False, "obs_muertos": "", "retiradas": 0, "fecha_retiro_real": None,
+            "obs_retiro": "", "historial": []}
+
+
+def normalizar_nucleos(n):
+    """Valida el diccionario de núcleos de un lote (acepta datos antiguos o vacíos)."""
+    out = nucleos_nuevos()
+    if not isinstance(n, dict):
+        return out
+    if n.get("objetivo") not in (None, ""):
+        out["objetivo"] = entero(n.get("objetivo"))
+    out["creados"] = entero(n.get("creados"))
+    out["muertos"] = min(entero(n.get("muertos")), out["creados"])
+    out["ocupados"] = min(entero(n.get("ocupados")), max(0, out["creados"] - out["muertos"]))
+    out["confirmado"] = bool(n.get("confirmado"))
+    out["autoocupado"] = bool(n.get("autoocupado"))
+    out["obs_muertos"] = str(n.get("obs_muertos") or "")[:500]
+    out["retiradas"] = entero(n.get("retiradas"))
+    try:
+        out["fecha_retiro_real"] = (datetime.fromisoformat(str(n["fecha_retiro_real"])).date()
+                                    if n.get("fecha_retiro_real") else None)
+    except (TypeError, ValueError):
+        out["fecha_retiro_real"] = None
+    out["obs_retiro"] = str(n.get("obs_retiro") or "")[:500]
+    if isinstance(n.get("historial"), list):
+        out["historial"] = [str(h)[:200] for h in n["historial"] if str(h).strip()][:60]
+    return out
+
+
+def disponibles_de(nucleos):
+    """Fórmula: núcleos disponibles = creados − ocupados − muertos."""
+    return max(0, nucleos["creados"] - nucleos["ocupados"] - nucleos["muertos"])
+
+
+def fecha_de_act(lote, act_id):
+    act = buscar_act(lote, act_id)
+    return fecha_act(lote, act) if act and act["activa"] else None
+
+
+def fecha_retiro_prevista(lote):
+    """Fecha informativa para retirar las reinas (inicio de postura + intervalo de recuperación)."""
+    return fecha_de_act(lote, "retiro_reinas")
+
+
+def fecha_insercion(lote):
+    """Fecha en que este lote inserta sus celdas en los núcleos."""
+    return fecha_de_act(lote, "celdas")
+
+
+def nucleos_disponibles_globales(lotes, para_fecha=None, excluir_id=None):
+    """Núcleos libres de todos los lotes y los que se liberarán antes de «para_fecha».
+
+    Devuelve (libres_ahora, se_liberan_a_fecha, [(fecha_retiro, nombre, ocupados)]).
+    """
+    libres, se_liberan, despues = 0, 0, []
+    for l in lotes:
+        if excluir_id and l["id"] == excluir_id:
+            continue
+        n = l["nucleos"]
+        libres += disponibles_de(n)
+        f = None if l["archivado"] else fecha_retiro_prevista(l)
+        if n["ocupados"] and f:
+            if para_fecha and f <= para_fecha:
+                se_liberan += n["ocupados"]
+            else:
+                despues.append((f, l["nombre"], n["ocupados"]))
+    despues.sort(key=lambda x: (x[0], x[1]))
+    return libres, se_liberan, despues
+
+
+def registrar_historial_nucleos(n, texto):
+    n["historial"] = (n.get("historial") or [])[-59:] + [f"{hoy_peru():%d/%m/%Y}: {texto}"]
+
+
+# ---------------------------------------------------------------------------
 # LOTES: modelo de datos
 # ---------------------------------------------------------------------------
 def valor_etapa(v, tope):
@@ -343,8 +541,12 @@ def valor_etapa(v, tope):
     return min(entero(v), tope)
 
 
-def lote_desde_dict(d, indice=0, legacy=False):
-    """Crea un lote a partir de un diccionario (acepta formatos antiguos). legacy=True: datos guardados antes de distinguir «sin registrar» de 0; los ceros del final (etapas posteriores a la última con datos) pasan a «sin registrar». """
+def lote_desde_dict(d, indice=0, legacy=False, intervalo=DEF_INTERVALO_RETIRO):
+    """Crea un lote a partir de un diccionario (acepta formatos antiguos).
+
+    legacy=True: datos guardados antes de distinguir «sin registrar» de 0; los ceros del final
+    (etapas posteriores a la última con datos) pasan a «sin registrar».
+    """
     cant = entero(d.get("cant_traslarve"), 1, 1)
     if d.get("actividades"):
         acts = normalizar_actividades_lote(d["actividades"])
@@ -357,6 +559,13 @@ def lote_desde_dict(d, indice=0, legacy=False):
                 a["dias"] = viejos[b["id"]]
             acts.append(normalizar_actividad(a))
     ids = {a["id"] for a in acts}
+    # migración: los lotes guardados antes de existir los núcleos reciben las actividades nuevas
+    if "nucleos" not in d:
+        for aid in ("revision_nacimiento", "retiro_reinas"):
+            if aid not in ids:
+                acts.append(normalizar_actividad(dict(BASE_POR_ID[aid])))
+        sincronizar_retiro(acts, intervalo)
+        ids = {a["id"] for a in acts}
     tareas = {k: v for k, v in (d.get("tareas") or {}).items()
               if k in ids and v in ("completada", "no_realizada")}
     manual = d.get("calidad_manual")
@@ -376,6 +585,7 @@ def lote_desde_dict(d, indice=0, legacy=False):
         "alimentacion": normalizar_alimentacion(d.get("alimentacion")),
         "calidad_manual": manual if manual in CALIDADES else None,
     }
+    lote["nucleos"] = normalizar_nucleos(d.get("nucleos"))
     # "cant_celdas" es el nombre antiguo de las celdas aceptadas
     lote["celdas_aceptadas"] = valor_etapa(d.get("celdas_aceptadas", d.get("cant_celdas")), cant)
     for campo, _ in ETAPAS[2:]:
@@ -391,13 +601,17 @@ def lote_desde_dict(d, indice=0, legacy=False):
 def serializar_lote(lote):
     d = {k: copy.deepcopy(v) for k, v in lote.items() if k != "traslarve_fecha"}
     d["traslarve_fecha"] = lote["traslarve_fecha"].isoformat()
+    nuc = d.get("nucleos")
+    if isinstance(nuc, dict) and nuc.get("fecha_retiro_real"):
+        d["nucleos"]["fecha_retiro_real"] = nuc["fecha_retiro_real"].isoformat()
     return d
 
 
 def datos_para_guardar(config, lotes, revision=0):
     """`revision` sube con cada guardado: así se detectan cambios hechos desde otro dispositivo."""
     return {"version": VERSION_DATOS, "revision": revision,
-            "config": {"actividades": copy.deepcopy(config["actividades"])},
+            "config": {"actividades": copy.deepcopy(config["actividades"]),
+                       "intervalo_retiro": config.get("intervalo_retiro", DEF_INTERVALO_RETIRO)},
             "lotes": [serializar_lote(l) for l in lotes]}
 
 
@@ -412,9 +626,13 @@ def estado_desde_datos(datos):
         legacy = entero(datos.get("version"), 1) < VERSION_DATOS
     else:
         raise ValueError("formato no reconocido")
+    intervalo = DEF_INTERVALO_RETIRO
+    if isinstance(cfg, dict):
+        intervalo = max(1, entero(cfg.get("intervalo_retiro"), DEF_INTERVALO_RETIRO, 1))
     # Los días por defecto del formato antiguo (cfg["dias"]) se reemplazan por los nuevos valores de fábrica
-    catalogo = normalizar_catalogo(None if legacy else cfg.get("actividades"))
-    return {"actividades": catalogo}, [lote_desde_dict(d, i, legacy) for i, d in enumerate(lista)]
+    catalogo = normalizar_catalogo(None if legacy else cfg.get("actividades"), intervalo)
+    config = {"actividades": catalogo, "intervalo_retiro": intervalo}
+    return config, [lote_desde_dict(d, i, legacy, intervalo) for i, d in enumerate(lista)]
 
 
 # ---------------------------------------------------------------------------
@@ -702,7 +920,11 @@ def _revision_nube(cli):
 
 
 def escribir(config, lotes, forzar=False):
-    """Guarda los datos. Devuelve un problema (dict) o None si todo salió bien. Antes de escribir en la nube comprueba que nadie más haya guardado cambios desde que se abrió esta página (si no, se pisarían). `forzar=True` salta esa comprobación (solo al restaurar un respaldo). """
+    """Guarda los datos. Devuelve un problema (dict) o None si todo salió bien.
+
+    Antes de escribir en la nube comprueba que nadie más haya guardado cambios desde que se abrió esta
+    página (si no, se pisarían). `forzar=True` salta esa comprobación (solo al restaurar un respaldo).
+    """
     actual = entero(st.session_state.get("revision"), 0)
     cli, _ = conectar_supabase()
     error, nueva, nube_ok = None, actual + 1, cli is None
@@ -821,7 +1043,9 @@ def mostrar_guia(lote_id, act_id):
     icono, nombre_est, _ = ESTADOS[est]
     st.markdown(f"### {info['icono']} {esc_md(nombre_act(act))}")
     st.caption(f"Lote: {esc_md(lote['nombre'])} · {fecha_act(lote, act):%d/%m/%Y} · {icono} {nombre_est}")
-    if act["accion"]:
+    nuc = lote["nucleos"]
+    solo_panel = act_id == "nucleos" and not nuc["confirmado"] and (nuc["objetivo"] or 0) > 0
+    if act["accion"] and not solo_panel:
         c1, c2, c3 = st.columns(3)
         if c1.button("✅ Completada", key="dlg_comp"):
             marcar(lote, act_id, "completada")
@@ -832,8 +1056,20 @@ def mostrar_guia(lote_id, act_id):
         if c3.button("↩️ Pendiente", key="dlg_pend"):
             marcar(lote, act_id, "pendiente")
             st.rerun()
-    else:
-        st.info("Esta actividad es solo un aviso: no hay nada que hacer ni que marcar.")
+    elif not act["accion"]:
+        if act_id == "retiro_reinas":
+            panel_retiro_reinas(lote, "dlg")
+        else:
+            st.info("Esta actividad es solo un aviso: no hay nada que hacer ni que marcar.")
+    if solo_panel:
+        panel_confirmar_nucleos(lote, "dlg")
+    elif act_id == "revision_nacimiento":
+        panel_revision_nacimiento(lote, "dlg")
+    elif act_id == "postura":
+        panel_postura(lote, "dlg")
+    elif act_id == "nucleos":
+        st.caption("💡 Cuando registres las celdas operculadas en «Cantidades», podrás confirmar aquí "
+                   "los núcleos creados de este lote.")
     st.markdown("---")
     st.markdown(info["guia"])
     if act_id == "postura":
@@ -877,11 +1113,385 @@ def confirmar_eliminar(lote_id):
 
 
 # ---------------------------------------------------------------------------
+# NÚCLEOS DE FECUNDACIÓN: paneles (diálogos, pestaña del lote y apartado general)
+# ---------------------------------------------------------------------------
+def panel_confirmar_nucleos(lote, prefijo):
+    """Confirma los núcleos creados de un lote (equivale a completar la tarea «Preparar núcleos»)."""
+    n = lote["nucleos"]
+    if n["confirmado"]:
+        return
+    objetivo = n["objetivo"] or 0
+    f_ins = fecha_insercion(lote)
+    libres, se_liberan, _ = nucleos_disponibles_globales(st.session_state.lotes, f_ins, excluir_id=lote["id"])
+    st.markdown("**🧺 Núcleos de fecundación de este lote**")
+    if objetivo:
+        en_fecha = libres + se_liberan
+        cuando = f" para el {f_ins:%d/%m/%Y} (inserción de celdas)" if f_ins else ""
+        detalle = (f"{libres} libres ahora + {se_liberan} que se habrán liberado al retirar sus reinas"
+                   if se_liberan else f"{libres} libres ahora")
+        st.markdown(f"- Celdas operculadas: **{objetivo}** → ese es el número de núcleos para preparar.\n"
+                    f"- Núcleos disponibles de otros lotes{cuando}: **{en_fecha}** ({detalle}).\n"
+                    f"- **Núcleos que te faltan crear: {max(0, objetivo - en_fecha)}**.")
+    else:
+        st.caption("Todavía no registraste celdas operculadas en «Cantidades», pero puedes confirmar "
+                   "igualmente los núcleos que preparaste.")
+    otros = [l for l in st.session_state.lotes if l["id"] != lote["id"]]
+    reutilizable = min(objetivo, sum(disponibles_de(l["nucleos"]) for l in otros))
+    c1, c2 = st.columns(2)
+    nuevos = c1.number_input("Núcleos nuevos que preparaste", min_value=0, max_value=999, step=1,
+                             value=max(0, objetivo - reutilizable), key=f"{prefijo}_nuc_nuevos")
+    reutilizar = c2.number_input("Núcleos reutilizados de otros lotes", min_value=0, max_value=999, step=1,
+                                 value=reutilizable, key=f"{prefijo}_nuc_reut",
+                                 help="Se descuentan de los núcleos disponibles de esos lotes. "
+                                      "Cuenta solo los que ya estén libres.")
+    if int(reutilizar) > reutilizable:
+        st.caption(f"⚠️ Ahora mismo solo hay {reutilizable} núcleos libres en otros lotes.")
+    if st.button("✅ Confirmar núcleos y completar la tarea", type="primary", key=f"{prefijo}_nuc_ok"):
+        reutilizar = min(int(reutilizar), reutilizable)
+        n["creados"] = int(nuevos) + reutilizar
+        n["confirmado"] = True
+        n["objetivo"] = max(objetivo, n["creados"]) or None
+        resto = reutilizar
+        for fuente in otros:          # los reutilizados pasan a pertenecer a este lote
+            if resto <= 0:
+                break
+            tomar = min(resto, disponibles_de(fuente["nucleos"]))
+            if tomar:
+                fuente["nucleos"]["creados"] -= tomar
+                resto -= tomar
+        ins = lote.get("celdas_insertadas")
+        if ins is not None and ins > 0:   # si ya había celdas dentro, esos núcleos están ocupados
+            n["ocupados"] = min(ins, max(0, n["creados"] - n["muertos"]))
+            n["autoocupado"] = True
+        registrar_historial_nucleos(n, f"Confirmados {n['creados']} núcleos "
+                                    f"({int(nuevos)} nuevos, {reutilizar} reutilizados).")
+        act = buscar_act(lote, "nucleos")
+        if act and act["activa"]:
+            marcar(lote, "nucleos", "completada")
+        else:
+            guardar()
+        st.session_state.mensaje = f"Núcleos confirmados: {n['creados']}."
+        st.rerun()
+
+
+def panel_revision_nacimiento(lote, prefijo):
+    """Registro de la actividad «Revisar si nació correctamente la celda»."""
+    n = lote["nucleos"]
+    tope = lote["cant_traslarve"]
+    ins = lote["celdas_insertadas"]
+    nac = lote["reinas_nacidas"] if lote["reinas_nacidas"] is not None else (ins if ins is not None else 0)
+    st.markdown("**👶 ¿Nacieron correctamente las reinas?**")
+    c1, c2 = st.columns(2)
+    nacieron = c1.number_input("Reinas que nacieron correctamente", min_value=0, max_value=tope, step=1,
+                               value=int(nac), key=f"{prefijo}_rev_nac")
+    no_nacieron = c2.number_input("Reinas que no nacieron", min_value=0, max_value=tope, step=1,
+                                  value=max(0, (ins or 0) - int(nac)) if ins is not None else 0,
+                                  key=f"{prefijo}_rev_nonac",
+                                  help="Esos núcleos vuelven a estar disponibles (si siguen vivos).")
+    obs = st.text_area("Observaciones (opcional)", key=f"{prefijo}_rev_obs")
+    if st.button("💾 Guardar y marcar como completada", type="primary", key=f"{prefijo}_rev_ok"):
+        nacieron, no_nacieron = int(nacieron), int(no_nacieron)
+        lote["reinas_nacidas"] = nacieron
+        if lote["celdas_insertadas"] is None and nacieron + no_nacieron > 0:
+            lote["celdas_insertadas"] = min(nacieron + no_nacieron, tope)
+        if n["confirmado"]:
+            n["ocupados"] = min(nacieron, max(0, n["creados"] - n["muertos"]))
+            n["autoocupado"] = True
+            registrar_historial_nucleos(n, f"Revisión de nacimiento: nacieron {nacieron}, "
+                                        f"no nacieron {no_nacieron}."
+                                        + (f" {obs.strip()}" if obs.strip() else ""))
+        act = buscar_act(lote, "revision_nacimiento")
+        if act and act["activa"]:
+            marcar(lote, "revision_nacimiento", "completada")
+        else:
+            guardar()
+        st.session_state.mensaje = f"Revisión guardada: {nacieron} reinas nacieron correctamente."
+        st.rerun()
+
+
+def panel_postura(lote, prefijo):
+    """Registro de la primera revisión de postura: libera los núcleos de las reinas que fallaron."""
+    n = lote["nucleos"]
+    tope = lote["cant_traslarve"]
+    fec = lote["reinas_fecundadas"]
+    if fec is None:
+        fec = lote["reinas_nacidas"] if lote["reinas_nacidas"] is not None else 0
+    st.markdown("**🥚 ¿Cuántas reinas ya están poniendo?**")
+    fecundadas = st.number_input("Reinas fecundadas con postura", min_value=0, max_value=tope, step=1,
+                                 value=int(fec), key=f"{prefijo}_pos_fec",
+                                 help="Las reinas que no cuentes aquí dejan su núcleo disponible "
+                                      "(luego puedes ajustarlo a mano).")
+    obs = st.text_area("Observaciones (opcional)", key=f"{prefijo}_pos_obs")
+    if st.button("💾 Guardar y marcar como completada", type="primary", key=f"{prefijo}_pos_ok"):
+        fecundadas = int(fecundadas)
+        lote["reinas_fecundadas"] = fecundadas
+        if n["confirmado"]:
+            n["ocupados"] = min(fecundadas, max(0, n["creados"] - n["muertos"]))
+            n["autoocupado"] = True
+            registrar_historial_nucleos(n, f"Revisión de postura: {fecundadas} reinas con postura; "
+                                        f"{disponibles_de(n)} núcleos quedaron disponibles."
+                                        + (f" {obs.strip()}" if obs.strip() else ""))
+        act = buscar_act(lote, "postura")
+        if act and act["activa"]:
+            marcar(lote, "postura", "completada")
+        else:
+            guardar()
+        st.session_state.mensaje = f"Postura registrada: {fecundadas} reinas poniendo."
+        st.rerun()
+
+
+def panel_retiro_reinas(lote, prefijo, clave_gen=None):
+    """Registro del retiro de reinas: las marca como retiradas y libera sus núcleos."""
+    n = lote["nucleos"]
+    if not n["confirmado"]:
+        st.info("Este lote todavía no tiene núcleos confirmados. Puedes confirmarlos en la pestaña "
+                "«🧺 Núcleos» del lote o en el apartado general «🧺 Núcleos».")
+        return
+    if not n["ocupados"]:
+        texto = "Este lote no tiene núcleos ocupados: no queda ninguna reina por retirar."
+        if n["retiradas"]:
+            ultimo = f" (último retiro: {n['fecha_retiro_real']:%d/%m/%Y})" if n["fecha_retiro_real"] else ""
+            texto += f" Reinas retiradas en total: {n['retiradas']}{ultimo}."
+        st.success(texto)
+        return
+    cant = st.number_input("¿Cuántas reinas retiraste?", min_value=0, max_value=int(n["ocupados"]),
+                           step=1, value=int(n["ocupados"]), key=f"{prefijo}_ret_cant")
+    liberar = st.checkbox("Liberar los núcleos automáticamente (pasan a disponibles)", value=True,
+                          key=f"{prefijo}_ret_lib")
+    obs = st.text_area("Observaciones (opcional)", key=f"{prefijo}_ret_obs")
+    if st.button("💾 Registrar retiro de reinas", type="primary", key=f"{prefijo}_ret_ok"):
+        cant = min(int(cant), n["ocupados"])
+        n["retiradas"] += cant
+        n["fecha_retiro_real"] = hoy_peru()
+        if obs.strip():
+            n["obs_retiro"] = (n["obs_retiro"] + "\n" if n["obs_retiro"] else "") \
+                + f"{hoy_peru():%d/%m/%Y}: {obs.strip()}"
+        if liberar and cant:
+            n["ocupados"] -= cant
+            n["autoocupado"] = True
+        if cant or obs.strip():
+            registrar_historial_nucleos(n, f"Retiradas {cant} reinas"
+                                        + (" y liberados sus núcleos." if liberar and cant else "."))
+        if clave_gen:
+            st.session_state[clave_gen] = st.session_state.get(clave_gen, 0) + 1
+        guardar()
+        st.session_state.mensaje = f"Retiro registrado: {cant} reinas retiradas."
+        st.rerun()
+
+
+def panel_nucleos_lote(lote, prefijo):
+    """Resumen y gestión de los núcleos de un lote (pestaña del lote y apartado general)."""
+    n = lote["nucleos"]
+    st.markdown(tarjetas_html([
+        (n["creados"], "Núcleos creados", ""),
+        (n["ocupados"], "Ocupados", "today" if n["ocupados"] else ""),
+        (disponibles_de(n), "Disponibles", "good" if disponibles_de(n) else ""),
+        (n["muertos"], "Muertos", "alert" if n["muertos"] else ""),
+    ]), unsafe_allow_html=True)
+    st.caption("Disponibles = creados − ocupados − muertos. Los disponibles se pueden reutilizar "
+               "para introducir nuevas celdas reales.")
+    if not n["confirmado"]:
+        if n["objetivo"]:
+            st.info(f"**Pendiente de confirmar:** este lote necesita **{n['objetivo']}** núcleos. "
+                    "Se marcan como creados al completar la tarea «Preparar núcleos».")
+            panel_confirmar_nucleos(lote, prefijo)
+        else:
+            st.info("Cuando registres las **celdas operculadas** en la pestaña «Cantidades» de este "
+                    "lote, la app planificará automáticamente esa cantidad de núcleos. Se marcan como "
+                    "creados al completar la tarea «Preparar núcleos».")
+        return
+    with st.expander("✏️ Ajustar núcleos manualmente"):
+        c1, c2, c3 = st.columns(3)
+        creados = c1.number_input("Creados", min_value=0, max_value=999, step=1, value=int(n["creados"]),
+                                  key=f"{prefijo}_ed_cr")
+        ocupados = c2.number_input("Ocupados", min_value=0, max_value=999, step=1, value=int(n["ocupados"]),
+                                   key=f"{prefijo}_ed_oc")
+        muertos = c3.number_input("Muertos", min_value=0, max_value=999, step=1, value=int(n["muertos"]),
+                                  key=f"{prefijo}_ed_mu")
+        objetivo = st.number_input("Objetivo (núcleos necesarios)", min_value=0, max_value=999, step=1,
+                                   value=int(n["objetivo"] or 0), key=f"{prefijo}_ed_ob",
+                                   help="Normalmente es el número de celdas operculadas registradas.")
+        obs = st.text_area("Observaciones sobre los núcleos muertos", value=n["obs_muertos"],
+                           key=f"{prefijo}_ed_obs")
+        if st.button("💾 Guardar núcleos", key=f"{prefijo}_ed_ok"):
+            n["creados"] = int(creados)
+            n["muertos"] = min(int(muertos), n["creados"])
+            n["ocupados"] = min(int(ocupados), max(0, n["creados"] - n["muertos"]))
+            n["objetivo"] = int(objetivo) or None
+            n["obs_muertos"] = obs
+            n["autoocupado"] = True
+            registrar_historial_nucleos(n, "Ajuste manual de núcleos.")
+            guardar()
+            st.session_state.mensaje = "Núcleos actualizados."
+            st.rerun()
+    gen_m = st.session_state.get(f"{prefijo}_genm", 0)
+    with st.expander("💀 Registrar núcleos muertos"):
+        cant = st.number_input("¿Cuántos núcleos murieron?", min_value=0, max_value=999, step=1, value=1,
+                               key=f"{prefijo}_m{gen_m}_cant")
+        con_reina = st.number_input("¿Cuántos de ellos tenían celda o reina?", min_value=0, max_value=999,
+                                    step=1, value=min(1, n["ocupados"]), key=f"{prefijo}_m{gen_m}_con",
+                                    help="Esos núcleos dejan de contar como ocupados: su celda o reina "
+                                         "también murió.")
+        obs_m = st.text_area("Observación (opcional)", key=f"{prefijo}_m{gen_m}_obs")
+        if st.button("💾 Registrar núcleos muertos", key=f"{prefijo}_m{gen_m}_ok"):
+            cant = int(cant)
+            con_reina = min(int(con_reina), cant, n["ocupados"])
+            n["muertos"] += cant
+            n["ocupados"] -= con_reina
+            n["autoocupado"] = True
+            if obs_m.strip():
+                n["obs_muertos"] = (n["obs_muertos"] + "\n" if n["obs_muertos"] else "") \
+                    + f"{hoy_peru():%d/%m/%Y}: {obs_m.strip()}"
+            registrar_historial_nucleos(n, f"Murieron {cant} núcleos ({con_reina} con celda o reina)."
+                                        + (f" {obs_m.strip()}" if obs_m.strip() else ""))
+            guardar()
+            st.session_state[f"{prefijo}_genm"] = gen_m + 1
+            st.session_state.mensaje = (f"Registrados {cant} núcleos muertos. Si perdiste reinas, "
+                                        "revisa también las «Cantidades» del lote.")
+            st.rerun()
+    with st.expander("📤 Retirar reinas (liberar núcleos)"):
+        gen_r = st.session_state.get(f"{prefijo}_genr", 0)
+        panel_retiro_reinas(lote, f"{prefijo}_r{gen_r}", clave_gen=f"{prefijo}_genr")
+    f_ret = None if lote["archivado"] else fecha_retiro_prevista(lote)
+    if f_ret:
+        st.caption(f"📤 Fecha prevista para retirar las reinas: **{f_ret:%d/%m/%Y}**.")
+    if n["retiradas"]:
+        ultimo = f" (último retiro: {n['fecha_retiro_real']:%d/%m/%Y})" if n["fecha_retiro_real"] else ""
+        st.caption(f"👑 Reinas retiradas: **{n['retiradas']}**{ultimo}.")
+    if n["historial"]:
+        with st.expander(f"📜 Historial de núcleos ({len(n['historial'])})"):
+            for entrada in reversed(n["historial"]):
+                st.caption("· " + entrada)
+
+
+def panel_planificacion_nucleos(lote):
+    """Resumen informativo de núcleos dentro de la pestaña «Cantidades» del lote."""
+    n = lote["nucleos"]
+    op = lote["celdas_operculadas"]
+    if n["confirmado"]:
+        st.markdown(f"- Núcleos creados: **{n['creados']}** · ocupados: **{n['ocupados']}** · "
+                    f"disponibles: **{disponibles_de(n)}** · muertos: **{n['muertos']}**.")
+        if op is not None and op > n["creados"]:
+            st.caption(f"⚠️ Registraste {op} celdas operculadas pero solo hay {n['creados']} núcleos "
+                       "creados: ajusta los núcleos en la pestaña «🧺 Núcleos» si hace falta.")
+    elif op is not None and op > 0:
+        f_ins = fecha_insercion(lote)
+        libres, se_liberan, _ = nucleos_disponibles_globales(st.session_state.lotes, f_ins,
+                                                             excluir_id=lote["id"])
+        en_fecha = libres + se_liberan
+        cuando = f" para el {f_ins:%d/%m/%Y} (inserción de celdas)" if f_ins else ""
+        st.markdown(f"- **{op} celdas operculadas → {op} núcleos para preparar** (se confirman al "
+                    "completar «Preparar núcleos»).\n"
+                    f"- Núcleos disponibles de otros lotes{cuando}: **{en_fecha}** "
+                    f"({libres} libres ahora + {se_liberan} que se habrán liberado).\n"
+                    f"- **Te faltan crear: {max(0, op - en_fecha)} núcleos.**")
+    else:
+        st.caption("Registra las celdas operculadas y la app planificará sola los núcleos de este lote.")
+    st.caption("Gestiona los núcleos en la pestaña «🧺 Núcleos» de este lote o en el apartado "
+               "«🧺 Núcleos» de arriba.")
+
+
+# ---------------------------------------------------------------------------
 # ESTILO VISUAL
 # ---------------------------------------------------------------------------
-CSS_BASE = """ <style> /* ---- Página ---- */ .block-container, [data-testid="stMainBlockContainer"] { max-width: 1080px; padding-top: 1.2rem; } footer, [data-testid="stFooter"] { visibility: hidden; } button[data-baseweb="tab"] { font-weight: 600; } button[data-baseweb="tab"][aria-selected="true"] { color: #8a5a00; } [data-baseweb="tab-highlight"] { background-color: #a8680a !important; } [data-testid="stExpander"] { border-radius: 12px; border-color: #e8e2d2; } button[kind="primary"], button[data-testid="stBaseButton-primary"] { background-color: #a8680a !important; border-color: #a8680a !important; color: #fff !important; } button[kind="primary"]:hover, button[data-testid="stBaseButton-primary"]:hover { background-color: #7d4d06 !important; border-color: #7d4d06 !important; } /* ---- Cabecera ---- */ .gr-header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; background: linear-gradient(135deg, #2b2118 0%, #5a3d1e 100%); color: #fff; padding: 16px 20px; border-radius: 14px; } .gr-logo { font-size: 34px; line-height: 1; } .gr-title { font-size: 22px; font-weight: 700; color: #fff; line-height: 1.2; } .gr-sub { font-size: 13px; color: #f0e6d2; margin-top: 2px; } .gr-pill { margin-left: auto; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; } .gr-pill.ok { background: #d8f3dc; color: #1b4332; } .gr-pill.warn { background: #ffe8b3; color: #6b4500; } /* ---- Tarjetas de resumen ---- */ .gr-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 4px 0 12px; } .gr-metric { background: #fff; border: 1px solid #e8e2d2; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05); } .gr-metric b { display: block; font-size: 28px; line-height: 1.1; color: #1f2933; } .gr-metric span { font-size: 12.5px; color: #5f6b7a; } .gr-metric.today { background: #fffaf0; border-color: #f3d58a; } .gr-metric.alert { background: #fff5f5; border-color: #f3b3b3; } .gr-metric.alert b { color: #c0392b; } .gr-metric.good { background: #f3fbf5; border-color: #b7e4c7; } /* ---- Tarjeta de lote ---- */ .gr-lot { background: #fff; border: 1px solid #e8e2d2; border-left-width: 7px; border-radius: 12px; padding: 12px 14px; margin-top: 14px; color: #1f2933; box-shadow: 0 1px 2px rgba(0,0,0,.05); } .gr-lot-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; } .gr-lot-name { font-size: 17px; font-weight: 700; } .gr-day { font-size: 12px; font-weight: 700; background: #f3efe4; color: #3b3b3b; border-radius: 999px; padding: 3px 10px; white-space: nowrap; } .gr-meta { font-size: 12.5px; color: #5f6b7a; margin-top: 3px; } .gr-bar { height: 7px; background: #eee8d8; border-radius: 999px; margin: 10px 0 7px; overflow: hidden; } .gr-bar > div { height: 100%; background: #e0a100; border-radius: 999px; } .gr-next { font-size: 13.5px; color: #1f2933; } .gr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; } .gr-chip { font-size: 11.5px; background: #f3efe4; color: #3b3b3b; border-radius: 999px; padding: 2px 9px; } .gr-chip.red { background: #fde8e8; color: #9b1c1c; font-weight: 600; } /* ---- Bienvenida ---- */ .gr-welcome { background: #fffaf0; border: 1px solid #f3d58a; border-radius: 14px; padding: 18px 20px; color: #1f2933; } .gr-welcome ol { margin: 8px 0 8px 18px; padding: 0; } .gr-welcome li { margin: 7px 0; } .gr-hint { font-size: 13px; color: #5f6b7a; } /* ---- Calendario y navegación: mantienen 7 / 3 columnas también en el celular ---- */ .st-key-calendario, .st-key-calendario [data-testid="stVerticalBlock"] { gap: 2px !important; } .st-key-calendario [data-testid="stHorizontalBlock"], .st-key-nav [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 2px !important; } .st-key-calendario [data-testid="stColumn"], .st-key-calendario [data-testid="column"], .st-key-nav [data-testid="stColumn"], .st-key-nav [data-testid="column"] { min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; } .st-key-calendario [data-testid="stColumn"], .st-key-calendario [data-testid="column"] { border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: 2px; min-height: 72px; } /* ---- Editor de actividades: una fila compacta también en el celular ---- */ [class*="st-key-ed_"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 4px !important; align-items: center; } [class*="st-key-ed_"] [data-testid="stColumn"], [class*="st-key-ed_"] [data-testid="column"] { min-width: 0 !important; width: auto !important; } [class*="st-key-ed_"] [data-testid="stButton"] button { border: none !important; background: transparent !important; box-shadow: none !important; padding: 2px 4px !important; min-height: 0 !important; justify-content: flex-start !important; font-weight: 600; } [class*="st-key-ed_"] [data-testid="stButton"] button p { text-align: left; white-space: normal !important; } [class*="st-key-ed_"] [data-testid="stButton"] button:hover { background: #f3efe4 !important; text-decoration: underline; } /* ---- Botones de tarea ---- */ [class*="st-key-t_"], [class*="st-key-t_"] [data-testid="stButton"] { width: 100% !important; } [class*="st-key-t_"] button { width: 100% !important; min-height: 0 !important; line-height: 1.15 !important; padding: 5px 9px !important; color: #000 !important; border: none !important; border-radius: 8px !important; border-left: 4px solid #333 !important; justify-content: flex-start !important; } [class*="st-key-t_"] button p { font-size: 14px !important; text-align: left; white-space: normal !important; } .st-key-calendario [class*="st-key-t_"] button { padding: 2px 3px !important; border-radius: 4px !important; } .st-key-calendario [class*="st-key-t_"] button p { font-size: 10px !important; overflow-wrap: anywhere; } [class*="st-key-t_"] button:hover { filter: brightness(.93); } """
+CSS_BASE = """
+<style>
+/* ---- Página ---- */
+.block-container, [data-testid="stMainBlockContainer"] { max-width: 1080px; padding-top: 1.2rem; }
+footer, [data-testid="stFooter"] { visibility: hidden; }
+button[data-baseweb="tab"] { font-weight: 600; }
+button[data-baseweb="tab"][aria-selected="true"] { color: #8a5a00; }
+[data-baseweb="tab-highlight"] { background-color: #a8680a !important; }
+[data-testid="stExpander"] { border-radius: 12px; border-color: #e8e2d2; }
+button[kind="primary"], button[data-testid="stBaseButton-primary"] {
+    background-color: #a8680a !important; border-color: #a8680a !important; color: #fff !important; }
+button[kind="primary"]:hover, button[data-testid="stBaseButton-primary"]:hover {
+    background-color: #7d4d06 !important; border-color: #7d4d06 !important; }
 
-CSS_ESTADOS = """ [class*="st-key-t_"][class*="_comp"] button { opacity: .6; } [class*="st-key-t_"][class*="_comp"] button p { text-decoration: line-through; } [class*="st-key-t_"][class*="_nore"] button { background-color: #d9d9d9 !important; color: #555 !important; } [class*="st-key-t_"][class*="_nore"] button p { text-decoration: line-through; } [class*="st-key-t_"][class*="_venc"] button { box-shadow: inset 0 0 0 2px #d62828; font-weight: 700; } [class*="st-key-t_"][class*="_info"] button { opacity: .75; border-left-style: dashed !important; } </style> """
+/* ---- Cabecera ---- */
+.gr-header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px;
+    background: linear-gradient(135deg, #2b2118 0%, #5a3d1e 100%); color: #fff;
+    padding: 16px 20px; border-radius: 14px; }
+.gr-logo { font-size: 34px; line-height: 1; }
+.gr-title { font-size: 22px; font-weight: 700; color: #fff; line-height: 1.2; }
+.gr-sub { font-size: 13px; color: #f0e6d2; margin-top: 2px; }
+.gr-pill { margin-left: auto; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; }
+.gr-pill.ok { background: #d8f3dc; color: #1b4332; }
+.gr-pill.warn { background: #ffe8b3; color: #6b4500; }
+
+/* ---- Tarjetas de resumen ---- */
+.gr-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.gr-metric { background: #fff; border: 1px solid #e8e2d2; border-radius: 12px; padding: 12px 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.gr-metric b { display: block; font-size: 28px; line-height: 1.1; color: #1f2933; }
+.gr-metric span { font-size: 12.5px; color: #5f6b7a; }
+.gr-metric.today { background: #fffaf0; border-color: #f3d58a; }
+.gr-metric.alert { background: #fff5f5; border-color: #f3b3b3; }
+.gr-metric.alert b { color: #c0392b; }
+.gr-metric.good { background: #f3fbf5; border-color: #b7e4c7; }
+
+/* ---- Tarjeta de lote ---- */
+.gr-lot { background: #fff; border: 1px solid #e8e2d2; border-left-width: 7px; border-radius: 12px;
+    padding: 12px 14px; margin-top: 14px; color: #1f2933; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.gr-lot-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.gr-lot-name { font-size: 17px; font-weight: 700; }
+.gr-day { font-size: 12px; font-weight: 700; background: #f3efe4; color: #3b3b3b; border-radius: 999px;
+    padding: 3px 10px; white-space: nowrap; }
+.gr-meta { font-size: 12.5px; color: #5f6b7a; margin-top: 3px; }
+.gr-bar { height: 7px; background: #eee8d8; border-radius: 999px; margin: 10px 0 7px; overflow: hidden; }
+.gr-bar > div { height: 100%; background: #e0a100; border-radius: 999px; }
+.gr-next { font-size: 13.5px; color: #1f2933; }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.gr-chip { font-size: 11.5px; background: #f3efe4; color: #3b3b3b; border-radius: 999px; padding: 2px 9px; }
+.gr-chip.red { background: #fde8e8; color: #9b1c1c; font-weight: 600; }
+
+/* ---- Bienvenida ---- */
+.gr-welcome { background: #fffaf0; border: 1px solid #f3d58a; border-radius: 14px; padding: 18px 20px; color: #1f2933; }
+.gr-welcome ol { margin: 8px 0 8px 18px; padding: 0; }
+.gr-welcome li { margin: 7px 0; }
+.gr-hint { font-size: 13px; color: #5f6b7a; }
+
+/* ---- Calendario y navegación: mantienen 7 / 3 columnas también en el celular ---- */
+.st-key-calendario, .st-key-calendario [data-testid="stVerticalBlock"] { gap: 2px !important; }
+.st-key-calendario [data-testid="stHorizontalBlock"], .st-key-nav [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap !important; gap: 2px !important; }
+.st-key-calendario [data-testid="stColumn"], .st-key-calendario [data-testid="column"],
+.st-key-nav [data-testid="stColumn"], .st-key-nav [data-testid="column"] {
+    min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }
+.st-key-calendario [data-testid="stColumn"], .st-key-calendario [data-testid="column"] {
+    border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: 2px; min-height: 72px; }
+
+/* ---- Editor de actividades: una fila compacta también en el celular ---- */
+[class*="st-key-ed_"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 4px !important; align-items: center; }
+[class*="st-key-ed_"] [data-testid="stColumn"], [class*="st-key-ed_"] [data-testid="column"] {
+    min-width: 0 !important; width: auto !important; }
+[class*="st-key-ed_"] [data-testid="stButton"] button {
+    border: none !important; background: transparent !important; box-shadow: none !important;
+    padding: 2px 4px !important; min-height: 0 !important; justify-content: flex-start !important; font-weight: 600; }
+[class*="st-key-ed_"] [data-testid="stButton"] button p { text-align: left; white-space: normal !important; }
+[class*="st-key-ed_"] [data-testid="stButton"] button:hover { background: #f3efe4 !important; text-decoration: underline; }
+
+/* ---- Botones de tarea ---- */
+[class*="st-key-t_"], [class*="st-key-t_"] [data-testid="stButton"] { width: 100% !important; }
+[class*="st-key-t_"] button {
+    width: 100% !important; min-height: 0 !important; line-height: 1.15 !important;
+    padding: 5px 9px !important; color: #000 !important; border: none !important; border-radius: 8px !important;
+    border-left: 4px solid #333 !important; justify-content: flex-start !important; }
+[class*="st-key-t_"] button p { font-size: 14px !important; text-align: left; white-space: normal !important; }
+.st-key-calendario [class*="st-key-t_"] button { padding: 2px 3px !important; border-radius: 4px !important; }
+.st-key-calendario [class*="st-key-t_"] button p { font-size: 10px !important; overflow-wrap: anywhere; }
+[class*="st-key-t_"] button:hover { filter: brightness(.93); }
+"""
+
+CSS_ESTADOS = """
+[class*="st-key-t_"][class*="_comp"] button { opacity: .6; }
+[class*="st-key-t_"][class*="_comp"] button p { text-decoration: line-through; }
+[class*="st-key-t_"][class*="_nore"] button { background-color: #d9d9d9 !important; color: #555 !important; }
+[class*="st-key-t_"][class*="_nore"] button p { text-decoration: line-through; }
+[class*="st-key-t_"][class*="_venc"] button { box-shadow: inset 0 0 0 2px #d62828; font-weight: 700; }
+[class*="st-key-t_"][class*="_info"] button { opacity: .75; border-left-style: dashed !important; }
+</style>
+"""
 
 
 def inyectar_css(lotes):
@@ -981,7 +1591,7 @@ def vista_semana(ancla, eventos, hoy):
                 unsafe_allow_html=True)
     for k in range(7):
         f = lunes + timedelta(days=k)
-        marca = " · 🟡 **Hoy**" if f == hoy else ""
+        marca = "  ·  🟡 **Hoy**" if f == hoy else ""
         st.markdown(f"**{DIAS_SEMANA_LARGO[k]} {f:%d/%m}**{marca}")
         evs = eventos.get(f, [])
         if not evs:
@@ -1021,6 +1631,13 @@ def cabecera_lote(lote, hoy):
         chips.append(f'<span class="gr-chip">{html.escape(lote["tipo_crianza"])}</span>')
     if lote["apiario"]:
         chips.append(f'<span class="gr-chip">📍 {html.escape(lote["apiario"])}</span>')
+    nuc = lote["nucleos"]
+    if nuc["creados"]:
+        chips.append(f'<span class="gr-chip">🧺 {nuc["creados"]} núcleos · {disponibles_de(nuc)} libres</span>')
+    if not lote["archivado"] and nuc["ocupados"]:
+        f_ret = fecha_retiro_prevista(lote)
+        if f_ret:
+            chips.append(f'<span class="gr-chip">📤 Retiro reinas {f_ret:%d/%m}</span>')
     exito = pct(lote["reinas_fecundadas"], lote["cant_traslarve"])
     extra = f" · Éxito final <b>{exito:.1f}%</b>" if exito is not None else ""
     return (
@@ -1038,8 +1655,12 @@ def cabecera_lote(lote, hoy):
 # ---------------------------------------------------------------------------
 # ACTIVIDADES Y ALIMENTACIÓN: editores reutilizables (Ajustes, lote nuevo, cada lote)
 # ---------------------------------------------------------------------------
-def editor_actividades(prefijo, acts):
-    """Una fila por actividad: activar/desactivar, cambiar el día, tocar el nombre para ver la guía y quitar las propias. Devuelve (lista_editada, id_a_quitar_o_None). No guarda nada por sí solo."""
+def editor_actividades(prefijo, acts, intervalo=None):
+    """Una fila por actividad: activar/desactivar, cambiar el día, tocar el nombre para ver la guía
+    y quitar las propias. Devuelve (lista_editada, id_a_quitar_o_None). No guarda nada por sí solo."""
+    if intervalo is None:
+        cfg = st.session_state.get("config") or {}
+        intervalo = cfg.get("intervalo_retiro") or DEF_INTERVALO_RETIRO
     st.caption("☑️ Marca las que quieres usar · 👆 toca el nombre para ver cómo se hace · "
                "«Día» = días después del traslarve (día 0).")
     nuevas, quitar = [], None
@@ -1053,6 +1674,9 @@ def editor_actividades(prefijo, acts):
             if fija:
                 dias = 0
                 c2.caption("Día 0")
+            elif a["id"] == "retiro_reinas":   # el día se calcula solo: postura + intervalo
+                dias = int(a["dias"])
+                c2.caption(f"Día {dias} (postura + {max(1, int(intervalo))})")
             else:
                 dias = c2.number_input(f"Día de {a['titulo']}", min_value=1 if base else DIA_MIN,
                                        max_value=DIA_MAX, step=1, value=int(a["dias"]),
@@ -1086,7 +1710,8 @@ def formulario_nueva_actividad(clave):
 
 
 def elegir_alimento(prefijo, etiqueta, opciones, actual, defecto):
-    """Lista con el alimento por defecto; la última opción permite escribir uno propio. Devuelve (texto, error_o_None)."""
+    """Lista con el alimento por defecto; la última opción permite escribir uno propio.
+    Devuelve (texto, error_o_None)."""
     lista = opciones + [OTRO_ALIMENTO]
     actual = actual or defecto
     idx = lista.index(actual) if actual in opciones else len(lista) - 1
@@ -1099,7 +1724,9 @@ def elegir_alimento(prefijo, etiqueta, opciones, actual, defecto):
 
 
 def selector_alimentacion(prefijo, actual):
-    """Sin alimentación / con alimentación (energética, proteica o ambas). Devuelve (dict, error_o_None). Los lotes antiguos (alimentación sin registrar) tienen además la opción «Sin registrar». No usar dentro de un st.form: los campos cambian según lo que se elija."""
+    """Sin alimentación / con alimentación (energética, proteica o ambas). Devuelve (dict, error_o_None).
+    Los lotes antiguos (alimentación sin registrar) tienen además la opción «Sin registrar».
+    No usar dentro de un st.form: los campos cambian según lo que se elija."""
     actual = normalizar_alimentacion(actual)
     opciones = ["Sin alimentación", "Con alimentación"]
     if actual["con"] is None and prefijo.startswith("e_"):   # solo al editar un lote ya existente
@@ -1130,8 +1757,9 @@ def selector_alimentacion(prefijo, actual):
 def tarjeta_lote(lote, hoy):
     lid = lote["id"]
     st.markdown(cabecera_lote(lote, hoy), unsafe_allow_html=True)
-    with st.expander("📂 Abrir lote: tareas, actividades, cantidades y datos"):
-        tab_t, tab_a, tab_c, tab_d = st.tabs(["Tareas", "Actividades", "Cantidades", "Datos"])
+    with st.expander("📂 Abrir lote: tareas, actividades, cantidades, núcleos y datos"):
+        tab_t, tab_a, tab_c, tab_n, tab_d = st.tabs(
+            ["Tareas", "Actividades", "Cantidades", "🧺 Núcleos", "Datos"])
 
         with tab_t:
             for act in acts_activas(lote):
@@ -1155,6 +1783,7 @@ def tarjeta_lote(lote, hoy):
                 st.session_state.mensaje = "Actividad quitada del lote."
                 st.rerun()
             if st.button("💾 Guardar actividades", type="primary", key=f"la_ok_{lid}"):
+                sincronizar_retiro(nuevas, st.session_state.config.get("intervalo_retiro", DEF_INTERVALO_RETIRO))
                 error = validar_actividades(nuevas)
                 if error:
                     st.warning(error)
@@ -1192,6 +1821,22 @@ def tarjeta_lote(lote, hoy):
                 if st.form_submit_button("💾 Guardar cantidades"):
                     lote.update(nuevos)
                     lote["calidad_manual"] = manual
+                    nuc = lote["nucleos"]
+                    # las celdas operculadas planifican los núcleos del lote (si aún no se confirmaron)
+                    if nuevos["celdas_operculadas"] is not None and not nuc["confirmado"]:
+                        if nuc["objetivo"] != nuevos["celdas_operculadas"]:
+                            registrar_historial_nucleos(
+                                nuc, f"Planificados {nuevos['celdas_operculadas']} núcleos "
+                                     "(celdas operculadas).")
+                        nuc["objetivo"] = nuevos["celdas_operculadas"]
+                    # al insertar celdas, esos núcleos quedan ocupados (solo la primera vez)
+                    if (nuc["confirmado"] and not nuc["autoocupado"] and nuc["ocupados"] == 0
+                            and nuevos["celdas_insertadas"] is not None and nuevos["celdas_insertadas"] > 0):
+                        nuc["ocupados"] = min(nuevos["celdas_insertadas"],
+                                              max(0, nuc["creados"] - nuc["muertos"]))
+                        nuc["autoocupado"] = True
+                        registrar_historial_nucleos(nuc, f"Ocupados {nuc['ocupados']} núcleos "
+                                                    "(celdas insertadas).")
                     guardar()
                     st.session_state.mensaje = "Cantidades guardadas."
                     st.rerun()
@@ -1203,6 +1848,11 @@ def tarjeta_lote(lote, hoy):
             origen = "elegida por ti" if lote["calidad_manual"] else "automática"
             st.caption(f"Clasificación {origen}: {ic_cal} {tx_cal}. Los lotes que no son «válidos» se pueden "
                        "excluir de las estadísticas del Historial sin borrarlos.")
+            with st.expander("🧺 Núcleos de fecundación de este lote"):
+                panel_planificacion_nucleos(lote)
+
+        with tab_n:
+            panel_nucleos_lote(lote, f"ln_{lid}")
 
         with tab_d:
             nombre = st.text_input("Nombre del lote", value=lote["nombre"], key=f"e_nom_{lid}")
@@ -1311,8 +1961,8 @@ if st.session_state.get("error_guardado"):
         if st.button("🔄 Cargar los datos más recientes", type="primary", key="btn_conflicto"):
             recargar_datos()
 
-tab_inicio, tab_cal, tab_lotes, tab_hist, tab_ajustes = st.tabs(
-    ["🏠 Inicio", "📅 Calendario", "📋 Lotes", "📊 Historial", "⚙️ Ajustes"])
+tab_inicio, tab_cal, tab_lotes, tab_nuc, tab_hist, tab_ajustes = st.tabs(
+    ["🏠 Inicio", "📅 Calendario", "📋 Lotes", "🧺 Núcleos", "📊 Historial", "⚙️ Ajustes"])
 
 # ------------------------------- INICIO -----------------------------------
 with tab_inicio:
@@ -1333,11 +1983,13 @@ with tab_inicio:
     else:
         r = resumen_tareas(lotes, HOY)
         en_7_dias = sum(1 for f, _, _ in r["proximas"] if (f - HOY).days <= 7)
+        disp_nuc = sum(disponibles_de(l["nucleos"]) for l in lotes)
         st.markdown(tarjetas_html([
             (len(activos), "Lotes activos", ""),
             (len(r["hoy"]), "Tareas para hoy", "today" if r["hoy"] else ""),
             (len(r["vencidas"]), "Atrasadas", "alert" if r["vencidas"] else "good"),
             (en_7_dias, "Próximos 7 días", ""),
+            (disp_nuc, "Núcleos disponibles", "good" if disp_nuc else ""),
         ]), unsafe_allow_html=True)
         st.caption("👆 Toca el nombre de cualquier actividad para ver cómo se hace.")
 
@@ -1426,6 +2078,7 @@ with tab_lotes:
 
         st.markdown("---")
         if st.button("✅ Registrar lote y guardar", type="primary", key=f"{ks}_ok"):
+            sincronizar_retiro(acts_n, config.get("intervalo_retiro", DEF_INTERVALO_RETIRO))
             error = validar_actividades(acts_n)
             if not nombre_n.strip():
                 st.warning("⚠️ Escribe un nombre para el lote.")
@@ -1461,6 +2114,75 @@ with tab_lotes:
         if st.toggle(f"Mostrar lotes archivados ({len(archivados)})", key="ver_archivados"):
             for l in sorted(archivados, key=lambda x: x["traslarve_fecha"], reverse=True):
                 tarjeta_lote(l, HOY)
+
+# ------------------------------- NÚCLEOS ----------------------------------
+with tab_nuc:
+    st.subheader("🧺 Gestión de núcleos de fecundación")
+    con_nucleos = [l for l in lotes if l["nucleos"]["creados"] or l["nucleos"]["objetivo"]]
+    if not con_nucleos:
+        st.info("Aquí controlarás los núcleos de fecundación de todos tus lotes.\n\n"
+                "- Al registrar las **celdas operculadas** de un lote, la app planifica automáticamente "
+                "esa cantidad de núcleos y te dice cuántos te faltan crear (considerando los que estarán "
+                "libres para esa fecha).\n"
+                "- Los núcleos se marcan como **creados** al completar la tarea «Preparar núcleos».\n"
+                "- Los núcleos cuya reina no nace o no se fecunda vuelven a estar **disponibles**.\n"
+                "- Puedes registrar **núcleos muertos** con observaciones: nunca se borran del historial.")
+    else:
+        tot_cr = sum(l["nucleos"]["creados"] for l in lotes)
+        tot_oc = sum(l["nucleos"]["ocupados"] for l in lotes)
+        tot_mu = sum(l["nucleos"]["muertos"] for l in lotes)
+        tot_di = sum(disponibles_de(l["nucleos"]) for l in lotes)
+        st.markdown(tarjetas_html([
+            (tot_cr, "Núcleos creados", ""),
+            (tot_oc, "Ocupados", "today" if tot_oc else ""),
+            (tot_di, "Disponibles", "good" if tot_di else ""),
+            (tot_mu, "Muertos", "alert" if tot_mu else ""),
+        ]), unsafe_allow_html=True)
+        st.caption("Núcleos disponibles = creados − ocupados − muertos. Los disponibles se pueden reutilizar "
+                   "para introducir nuevas celdas reales. Se cuentan todos los lotes, incluidos los "
+                   "archivados (las cajas siguen existiendo).")
+        with st.expander("📆 ¿Cuántos núcleos tendré libres para una fecha?"):
+            f_obj = st.date_input("Fecha en la que quieres introducir celdas", value=HOY, key="nuc_fecha_obj")
+            libres, se_liberan, despues = nucleos_disponibles_globales(lotes, f_obj)
+            st.markdown(f"- Libres ahora: **{libres}**.")
+            if se_liberan:
+                st.markdown(f"- Ocupados cuyas reinas ya se podrán retirar para el {f_obj:%d/%m/%Y}: "
+                            f"**{se_liberan}**.")
+            st.markdown(f"- **Total disponible para esa fecha: {libres + se_liberan} núcleos.**")
+            if despues:
+                st.caption("Retiros previstos más tarde: " + "; ".join(
+                    f"{esc_md(nom)}: {f:%d/%m} ({oc})" for f, nom, oc in despues[:8]) + ".")
+        st.subheader("Situación por lote")
+        filas = []
+        for l in sorted(lotes, key=lambda x: (x["archivado"], -x["traslarve_fecha"].toordinal())):
+            nuc = l["nucleos"]
+            f_ret = None if l["archivado"] else fecha_retiro_prevista(l)
+            filas.append({
+                "Lote": l["nombre"], "Estado": "Archivado" if l["archivado"] else "Activo",
+                "Creación": "Confirmada" if nuc["confirmado"] else ("Planificados" if nuc["objetivo"] else "—"),
+                "Objetivo": fmt_n(nuc["objetivo"]), "Creados": nuc["creados"], "Ocupados": nuc["ocupados"],
+                "Disponibles": disponibles_de(nuc), "Muertos": nuc["muertos"],
+                "Retiro previsto": f"{f_ret:%d/%m/%Y}" if f_ret else "—",
+                "Reinas retiradas": nuc["retiradas"],
+            })
+        st.dataframe(pd.DataFrame(filas), hide_index=True)
+        st.subheader("Gestionar por lote")
+        nuc_activos = [l for l in lotes if not l["archivado"]
+                       and (l["nucleos"]["creados"] or l["nucleos"]["objetivo"])]
+        for l in sorted(nuc_activos, key=lambda x: x["traslarve_fecha"], reverse=True):
+            nuc = l["nucleos"]
+            with st.expander(f"🧺 {esc_md(l['nombre'])} · {nuc['creados']} creados · "
+                             f"{disponibles_de(nuc)} libres"):
+                panel_nucleos_lote(l, f"gn_{l['id']}")
+        nuc_archivados = [l for l in lotes if l["archivado"]
+                          and (l["nucleos"]["creados"] or l["nucleos"]["objetivo"])]
+        if nuc_archivados:
+            if st.toggle(f"Mostrar lotes archivados ({len(nuc_archivados)})", key="ver_archivados_nuc"):
+                for l in sorted(nuc_archivados, key=lambda x: x["traslarve_fecha"], reverse=True):
+                    nuc = l["nucleos"]
+                    with st.expander(f"📦 {esc_md(l['nombre'])} · {nuc['creados']} creados · "
+                                     f"{disponibles_de(nuc)} libres"):
+                        panel_nucleos_lote(l, f"gn_{l['id']}")
 
 # ------------------------------ HISTORIAL ---------------------------------
 with tab_hist:
@@ -1549,11 +2271,13 @@ with tab_ajustes:
         st.session_state.mensaje = "Actividad quitada de las predefinidas."
         st.rerun()
     if st.button("💾 Guardar actividades predefinidas", type="primary", key="btn_guardar_cfg"):
+        intervalo_cfg = config.get("intervalo_retiro", DEF_INTERVALO_RETIRO)
+        sincronizar_retiro(acts_cfg, intervalo_cfg)
         error = validar_actividades(acts_cfg)
         if error:
             st.warning(error)
         else:
-            config["actividades"] = normalizar_catalogo(acts_cfg)
+            config["actividades"] = normalizar_catalogo(acts_cfg, intervalo_cfg)
             guardar()
             st.session_state.mensaje = "Actividades predefinidas guardadas. Se usarán en los lotes nuevos."
             st.rerun()
@@ -1563,6 +2287,24 @@ with tab_ajustes:
         config["actividades"].append(nueva_cfg)
         guardar()
         st.session_state.mensaje = f"Actividad «{nueva_cfg['titulo']}» agregada. Saldrá en los lotes nuevos."
+        st.rerun()
+
+    st.subheader("🧺 Núcleos de fecundación")
+    st.caption("El día de «Fecha para retirar las reinas» se calcula solo: día de la primera revisión "
+               "de postura + intervalo de recuperación. Al guardar un intervalo nuevo se recalcula en "
+               "las actividades predefinidas y en todos los lotes.")
+    nuevo_int = st.number_input("Intervalo de recuperación (días después del inicio de postura)",
+                                min_value=1, max_value=365, step=1,
+                                value=int(config.get("intervalo_retiro", DEF_INTERVALO_RETIRO)),
+                                key="cfg_intervalo")
+    if st.button("💾 Guardar intervalo y recalcular el retiro", type="primary", key="btn_guardar_intervalo"):
+        config["intervalo_retiro"] = int(nuevo_int)
+        sincronizar_retiro(config["actividades"], int(nuevo_int))
+        for l in lotes:
+            sincronizar_retiro(l["actividades"], int(nuevo_int))
+        guardar()
+        st.session_state.mensaje = ("Intervalo guardado: el día del retiro de reinas se recalculó en "
+                                    "todos los lotes.")
         st.rerun()
 
     st.subheader("💾 Almacenamiento")
@@ -1593,8 +2335,8 @@ with tab_ajustes:
         )
         st.code(
             "create table if not exists estado_app (\n"
-            " id text primary key,\n"
-            " datos jsonb not null\n"
+            "  id text primary key,\n"
+            "  datos jsonb not null\n"
             ");\n"
             "alter table estado_app enable row level security;",
             language="sql",
