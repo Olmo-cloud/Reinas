@@ -1,0 +1,12 @@
+# Coloca este archivo en la carpeta ".streamlit" de tu repositorio (junto a app.py).
+# Da a la app un aspecto uniforme (tema claro con colores miel) y limpia la barra superior.
+[theme]
+base = "light"
+primaryColor = "#A8680A"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F3E8"
+textColor = "#1F2933"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
